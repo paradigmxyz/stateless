@@ -8,7 +8,7 @@ use alloc::{
 };
 use alloy_consensus::Block;
 use alloy_eips::eip7840::BlobParams;
-use alloy_primitives::{Address, B256, Bloom, Bytes, U256};
+use alloy_primitives::{Address, B256, Bloom, Bytes, U256, address};
 use alloy_rpc_types_engine::{
     CancunPayloadFields, ExecutionData, ExecutionPayloadSidecar, PayloadError,
 };
@@ -100,8 +100,23 @@ fn to_reth_chain_config(fork: ProtocolFork, chain_id: u64) -> alloy_genesis::Cha
         terminal_total_difficulty: Some(U256::ZERO),
         terminal_total_difficulty_passed: true,
         blob_schedule: active_fork_blob_schedule(fork),
-        deposit_contract_address: Some(alloy_eips::eip6110::MAINNET_DEPOSIT_CONTRACT_ADDRESS),
+        deposit_contract_address: Some(deposit_contract_address(chain_id)),
         ..Default::default()
+    }
+}
+
+/// The EIP-6110 deposit contract of the chain. Deposit requests are parsed
+/// from this contract's logs, so a block carrying deposits on a chain whose
+/// contract is not the mainnet one would otherwise fail validation with a
+/// requests hash mismatch. Chains not listed here use the mainnet address,
+/// which Hoodi shares.
+fn deposit_contract_address(chain_id: u64) -> Address {
+    match chain_id {
+        // Sepolia.
+        11155111 => address!("0x7f02c3e3c98b133055b8b348b2ac625669ed295d"),
+        // Holesky.
+        17000 => address!("0x4242424242424242424242424242424242424242"),
+        _ => alloy_eips::eip6110::MAINNET_DEPOSIT_CONTRACT_ADDRESS,
     }
 }
 
@@ -428,5 +443,20 @@ mod tests {
                 Some(alloy_eips::eip6110::MAINNET_DEPOSIT_CONTRACT_ADDRESS)
             );
         }
+    }
+
+    #[test]
+    fn uses_the_deposit_contract_of_the_chain() {
+        let deposit_contract = |chain_id| {
+            to_reth_chain_config(ProtocolFork::Prague, chain_id).deposit_contract_address.unwrap()
+        };
+        assert_eq!(deposit_contract(1), alloy_eips::eip6110::MAINNET_DEPOSIT_CONTRACT_ADDRESS);
+        assert_eq!(
+            deposit_contract(11155111),
+            address!("0x7f02c3e3c98b133055b8b348b2ac625669ed295d")
+        );
+        assert_eq!(deposit_contract(17000), address!("0x4242424242424242424242424242424242424242"));
+        // Hoodi reuses the mainnet address.
+        assert_eq!(deposit_contract(560048), alloy_eips::eip6110::MAINNET_DEPOSIT_CONTRACT_ADDRESS);
     }
 }
