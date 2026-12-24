@@ -14,7 +14,7 @@ use alloy_rpc_types_engine::{
 };
 use reth_chainspec::{ChainSpec, EthereumHardforks};
 use reth_evm_ethereum::EthEvmConfig;
-use reth_payload_validator::{cancun, prague, shanghai};
+use reth_payload_validator::{amsterdam, cancun, prague, shanghai};
 use reth_primitives_traits::{Block as _, SealedBlock, SignedTransaction};
 use stateless::Genesis;
 use stateless_validator_common::{
@@ -123,9 +123,7 @@ fn active_fork_blob_schedule(fork: ProtocolFork) -> BTreeMap<String, BlobParams>
         ProtocolFork::Osaka => ("osaka", BlobParams::osaka()),
         ProtocolFork::BPO1 => ("bpo1", BlobParams::bpo1()),
         ProtocolFork::BPO2 => ("bpo2", BlobParams::bpo2()),
-        // The amsterdam arm in `blob_schedule_blob_params` of alloy-genesis is
-        // spelled `Amsterdam` while every other fork key is lowercase.
-        ProtocolFork::Amsterdam => ("Amsterdam", BlobParams::bpo2()),
+        ProtocolFork::Amsterdam => ("amsterdam", BlobParams::bpo2()),
         _ => return BTreeMap::new(),
     };
     BTreeMap::from([(key.to_string(), params)])
@@ -340,7 +338,7 @@ fn encode_execution_requests<T: SszEncode>(request_type: u8, requests: &[T]) -> 
 /// unsuited to zkVM targets, so the function is vendored until it can be used
 /// with minimal alloy-consensus features.
 ///
-/// [`validator.rs`]: https://github.com/paradigmxyz/reth/blob/3d270d933daeeb90c5735d81ff7f80c00322d6de/crates/ethereum/payload/src/validator.rs#L66
+/// [`validator.rs`]: https://github.com/paradigmxyz/reth/blob/749867fecaafa39bdc1b176976df0cee2c8f8f37/crates/ethereum/payload/src/validator.rs#L66
 fn ensure_well_formed_payload<ChainSpec, T>(
     chain_spec: ChainSpec,
     payload: ExecutionData,
@@ -377,7 +375,10 @@ where
         chain_spec.is_prague_active_at_timestamp(sealed_block.timestamp),
     )?;
 
-    // TODO(Amsterdam) Add the Amsterdam specific validation.
+    amsterdam::ensure_well_formed_fields(
+        &sealed_block,
+        chain_spec.is_amsterdam_active_at_timestamp(sealed_block.timestamp),
+    )?;
 
     Ok(sealed_block)
 }
@@ -431,7 +432,7 @@ mod tests {
                 ProtocolFork::BPO1 => BTreeMap::from([("bpo1".to_string(), BlobParams::bpo1())]),
                 ProtocolFork::BPO2 => BTreeMap::from([("bpo2".to_string(), BlobParams::bpo2())]),
                 ProtocolFork::Amsterdam => {
-                    BTreeMap::from([("Amsterdam".to_string(), BlobParams::bpo2())])
+                    BTreeMap::from([("amsterdam".to_string(), BlobParams::bpo2())])
                 }
             };
             assert_eq!(config.blob_schedule, expected_blob_schedule);
