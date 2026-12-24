@@ -94,7 +94,7 @@ where
         let raw = self.bytecode.get(code_hash).cloned().ok_or_else(|| {
             WitnessDbError::TrieWitness(format!("bytecode for {code_hash} not found"))
         })?;
-        Ok(Bytecode::new_raw(raw))
+        Ok(Bytecode::from_stored(raw))
     }
 
     /// Get block hash by block number from the provided ancestor hashes map.
@@ -106,5 +106,37 @@ where
             .get(&block_number)
             .copied()
             .ok_or(WitnessDbError::StateNotFound(block_number))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::vec;
+    use alloy_consensus::constants::EMPTY_ROOT_HASH;
+    use alloy_primitives::{bytes, keccak256};
+    use alloy_rpc_types_debug::ExecutionWitness;
+    use tries::zeth::SparseState;
+
+    /// Code from before EIP-3541 can start with the EIP-7702 magic `0xef01`.
+    #[test]
+    fn code_with_eip7702_magic_is_legacy_unless_it_is_a_delegation() {
+        let delegation = bytes!("ef01000000000000000000000000000000000000000001");
+        let unsupported_version = bytes!("ef01010000000000000000000000000000000000000001");
+        let too_short = bytes!("ef0100");
+
+        let codes = vec![delegation.clone(), unsupported_version.clone(), too_short.clone()];
+        let witness = ExecutionWitness { codes, ..Default::default() };
+        let (trie, bytecode) = SparseState::new(witness, EMPTY_ROOT_HASH).unwrap();
+        let mut db = WitnessDatabase::new(&trie, bytecode, BTreeMap::new());
+
+        let code = db.get_code_by_hash(&keccak256(&delegation)).unwrap();
+        assert_eq!(code.eip7702_address(), Some(Address::with_last_byte(1)));
+
+        for raw in [unsupported_version, too_short] {
+            let code = db.get_code_by_hash(&keccak256(&raw)).unwrap();
+            assert!(code.is_legacy());
+            assert_eq!(code.original_bytes(), raw);
+        }
     }
 }

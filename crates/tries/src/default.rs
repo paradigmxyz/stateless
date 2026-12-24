@@ -8,12 +8,18 @@ use itertools::Itertools;
 use reth_trie_common::{DecodedMultiProofV2, HashedPostState, Nibbles};
 use reth_trie_sparse::{
     LeafUpdate, RevealableSparseTrie, SparseStateTrie, TrieNodeEpoch,
-    errors::{SparseStateTrieErrorKind, SparseStateTrieResult, SparseTrieErrorKind},
+    errors::{
+        SparseStateTrieErrorKind, SparseStateTrieResult, SparseTrieError, SparseTrieErrorKind,
+    },
 };
 
 const POST_STATE_EPOCH: TrieNodeEpoch = TrieNodeEpoch::new(1);
 
 /// `StatelessSparseTrie` structure for usage during stateless validation
+///
+/// Witnesses from the execution-specs can leave out nodes that reth's sparse trie asks for, such as
+/// the branch below an extension that is split or merged, so the state root calculation can fail
+/// for valid blocks. Witnesses from reth contain these nodes.
 #[derive(Debug)]
 pub struct StatelessSparseTrie {
     inner: SparseStateTrie,
@@ -191,14 +197,10 @@ fn verify_execution_witness(
 ///
 /// It modifies the input `trie` in place to reflect these changes and then calculates the
 /// final post-execution state root.
-// Reth's batch leaf update API requires its `B256Map` alias.
-#[allow(clippy::disallowed_types)]
 fn calculate_state_root(
     trie: &mut SparseStateTrie,
     state: HashedPostState,
 ) -> SparseStateTrieResult<B256> {
-    use alloy_primitives::map::B256Map;
-
     // 1. Apply storage‑slot updates and compute each contract's storage root
     //
     //
@@ -214,26 +216,16 @@ fn calculate_state_root(
         let mut storage_trie =
             trie.take_storage_trie(&address).unwrap_or_else(RevealableSparseTrie::revealed_empty);
 
-        let mut updates = storage
-            .storage
-            .into_iter()
-            .map(|(hashed_slot, value)| {
-                let value = if value.is_zero() {
-                    Vec::new()
-                } else {
-                    alloy_rlp::encode_fixed_size(&value).to_vec()
-                };
-                (hashed_slot, LeafUpdate::Changed(value))
-            })
-            .collect::<B256Map<_>>();
-        storage_trie.update_leaves(&mut updates, |_, _| {})?;
-        if let Some((hashed_slot, _)) = updates.into_iter().next() {
-            return Err(SparseStateTrieErrorKind::SparseStorageTrie(
-                address,
-                SparseTrieErrorKind::BlindedNode(Nibbles::unpack(hashed_slot)),
-            )
-            .into());
-        }
+        let updates = storage.storage.into_iter().map(|(hashed_slot, value)| {
+            let value = if value.is_zero() {
+                Vec::new()
+            } else {
+                alloy_rlp::encode_fixed_size(&value).to_vec()
+            };
+            (hashed_slot, value)
+        });
+        update_leaves(&mut storage_trie, updates)
+            .map_err(|err| SparseStateTrieErrorKind::SparseStorageTrie(address, err))?;
 
         // Finalise the storage‑trie root before pushing the result
         storage_trie.root(POST_STATE_EPOCH);
@@ -246,7 +238,7 @@ fn calculate_state_root(
     }
 
     // 2. Apply account‑level updates and (re)encode the account nodes
-    let mut updates = B256Map::default();
+    let mut updates = Vec::with_capacity(state.accounts.len());
     for (hashed_address, account) in state.accounts {
         let value = if let Some(account) = account {
             let storage_root =
@@ -261,16 +253,39 @@ fn calculate_state_root(
         } else {
             Vec::new()
         };
-        updates.insert(hashed_address, LeafUpdate::Changed(value));
+        updates.push((hashed_address, value));
     }
-    trie.trie_mut().update_leaves(&mut updates, |_, _| {})?;
-    if let Some((hashed_address, _)) = updates.into_iter().next() {
-        return Err(SparseStateTrieErrorKind::Sparse(SparseTrieErrorKind::BlindedNode(
-            Nibbles::unpack(hashed_address),
-        ))
-        .into());
-    }
+    update_leaves(trie.trie_mut(), updates)?;
 
     // Return new state root
     trie.root(POST_STATE_EPOCH)
+}
+
+/// Sets the leaves of `trie` to the given values, where an empty value deletes the leaf.
+///
+/// All values are inserted before any leaf is deleted. A deletion that leaves a branch with a
+/// single child needs the node of that child, and canonical witnesses
+/// ([`ExecutionWitnessMode::Canonical`]) only contain it if the insertions don't add another child.
+///
+/// [`ExecutionWitnessMode::Canonical`]: reth_trie_common::ExecutionWitnessMode::Canonical
+// Reth's batch leaf update API requires its `B256Map` alias.
+#[allow(clippy::disallowed_types)]
+fn update_leaves(
+    trie: &mut RevealableSparseTrie,
+    updates: impl IntoIterator<Item = (B256, Vec<u8>)>,
+) -> Result<(), SparseTrieErrorKind> {
+    use alloy_primitives::map::B256Map;
+
+    let (deletions, insertions) = updates
+        .into_iter()
+        .map(|(key, value)| (key, LeafUpdate::Changed(value)))
+        .partition::<B256Map<_>, _>(|(_, update)| *update == LeafUpdate::Changed(Vec::new()));
+    for mut updates in [insertions, deletions] {
+        trie.update_leaves(&mut updates, |_, _| {}).map_err(SparseTrieError::into_kind)?;
+        // The updates that remain need a node that is not in the witness.
+        if let Some(key) = updates.into_keys().next() {
+            return Err(SparseTrieErrorKind::BlindedNode(Nibbles::unpack(key)));
+        }
+    }
+    Ok(())
 }

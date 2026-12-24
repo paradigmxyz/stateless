@@ -53,7 +53,7 @@ CI runs these commands:
 - `./scripts/run_ef_tests.sh default|zeth` (uses `cargo nextest`; CI allows the
   `zeth` run to fail)
 - `./scripts/check_no_std.sh` (nightly with `rust-src`)
-- `cargo test -p stateless-validator-reth --lib --locked`
+- `cargo test -p stateless -p stateless-validator-common -p stateless-validator-reth -p tries -p zeth-mpt --lib --locked`
 - `cargo test -p stateless-validator-tests --test host_execution --locked`
 
 Run the checks that cover the changed crates. The EF and fixture suites download
