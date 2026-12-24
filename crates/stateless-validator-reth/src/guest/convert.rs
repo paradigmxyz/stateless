@@ -64,12 +64,12 @@ pub(crate) fn into_validation_input(
 
 /// Builds the chain spec with all forks up to the given one active at genesis.
 ///
-/// The chain ID is set after the conversion, because [`ChainSpec::from`] loads the known chain
-/// with the ID of the genesis. For mainnet, that parses and hashes the full genesis in every
-/// guest run.
+/// The genesis is converted without its chain ID, because [`ChainSpec::from`] loads the known chain
+/// with that ID. For mainnet, that parses and hashes the full genesis in every guest run.
 fn to_reth_chain_spec(fork: ProtocolFork, chain_id: u64) -> ChainSpec {
-    let mut chain_spec =
-        ChainSpec::from(Genesis { config: to_reth_chain_config(fork, 0), ..Default::default() });
+    let mut config = to_reth_chain_config(fork, chain_id);
+    config.chain_id = 0;
+    let mut chain_spec = ChainSpec::from(Genesis { config, ..Default::default() });
     chain_spec.chain = chain_id.into();
     chain_spec.genesis.config.chain_id = chain_id;
     chain_spec
