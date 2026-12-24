@@ -68,7 +68,7 @@ until curl --fail --silent --show-error --connect-timeout 2 --max-time 3 \
     sleep 2
 done
 
-for fixture in guest-smoke guest-smoke-memory; do
+for fixture in guest-smoke guest-smoke-memory guest-smoke-fragmentation; do
     if ! "$REPO_ROOT/target/debug/guest-smoke" \
         "$ZKVM" "$ENDPOINT" "$VK" "$FIXTURE_DIR/$fixture.json"; then
         docker logs "$CONTAINER_NAME" >&2

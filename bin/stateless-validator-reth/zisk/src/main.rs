@@ -25,7 +25,7 @@ fn init_heap() {
 
     let start = (&raw const _heap_bottom).expose_provenance();
     let end = (&raw const _heap_top).addr();
-    // SAFETY: The guest has a single thread. ZisK zeroes this memory and doesn't use it itself.
+    // SAFETY: The guest has a single thread, and ZisK doesn't use this memory itself.
     unsafe { HEAP.init(start, end - start) };
 }
 
