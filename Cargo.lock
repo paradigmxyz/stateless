@@ -2646,6 +2646,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "guest-heap"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+]
+
+[[package]]
 name = "hash-db"
 version = "0.15.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

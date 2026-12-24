@@ -8,6 +8,7 @@ exclude = [".github/"]
 
 [workspace]
 members = [
+    "crates/guest-heap",
     "crates/stateless",
     "crates/stateless-validator-common",
     "crates/stateless-validator-reth",
@@ -107,6 +108,7 @@ itertools = { version = "0.14", default-features = false, features = [
     "use_alloc",
 ] }
 paste = "1.0"
+proptest = "1.11"
 rayon = "1.8"
 reqwest = { version = "0.12", default-features = false, features = [
     "blocking",

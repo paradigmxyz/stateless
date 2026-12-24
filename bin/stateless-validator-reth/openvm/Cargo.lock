@@ -1295,6 +1295,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "embedded-alloc"
+version = "0.6.0"
+dependencies = [
+ "guest-heap",
+]
+
+[[package]]
 name = "enum-ordinalize"
 version = "4.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1552,6 +1559,10 @@ dependencies = [
  "rand_core 0.10.1",
  "subtle",
 ]
+
+[[package]]
+name = "guest-heap"
+version = "0.1.0"
 
 [[package]]
 name = "halo2curves-axiom"
@@ -2432,6 +2443,8 @@ name = "openvm-platform"
 version = "2.0.0"
 source = "git+https://github.com/openvm-org/openvm.git?tag=v2.1.0-preview#538c5488130da56c8442d33445efe3c1fe5ea8b8"
 dependencies = [
+ "critical-section",
+ "embedded-alloc",
  "libm",
  "openvm-custom-insn",
  "openvm-riscv-guest",

@@ -1,0 +1,14 @@
+[workspace]
+
+[package]
+name = "embedded-alloc"
+version = "0.6.0"
+edition = "2024"
+description = "Stand-in for the crate of the same name that provides the heap of the OpenVM guest"
+
+[dependencies]
+guest-heap = { path = "../../../../crates/guest-heap" }
+
+[features]
+# `openvm-platform` enables this feature.
+allocator_api = []

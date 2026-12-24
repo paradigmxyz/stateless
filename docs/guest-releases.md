@@ -34,6 +34,20 @@ permissions. Pushing a `reth-guest-v*` tag runs the same matrix, creates
 checksums, attests the artifacts, and creates a GitHub release after every
 build and smoke test succeeds.
 
+## Memory
+
+A valid block can allocate more memory in total than a guest has. OpenVM and
+ZisK provide 512 MiB, and their default allocators never free any of it. Both
+guests therefore use `crates/guest-heap`, which reuses blocks of 256 bytes and
+more. The other allocators of OpenVM and ZisK reuse smaller blocks as well, but
+make normal blocks much more expensive. SP1's allocator frees memory. Pico's
+doesn't, but has about 2 GB.
+
+The smoke test runs a block that needs this, `guest-smoke-memory.json`. Each of
+its 22 transactions calls a contract that writes to its memory at `0x10000` and
+calls itself as long as more than 20,480 gas is left. The block uses 60 million
+gas, and the guest allocates 800 MB in total.
+
 ## Verify
 
 After downloading a release, verify checksums and GitHub's signed provenance:

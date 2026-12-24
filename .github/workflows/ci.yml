@@ -128,6 +128,6 @@ jobs:
         with:
           cache-on-failure: true
       - name: Run unit tests
-        run: cargo test -p stateless -p stateless-validator-common -p stateless-validator-reth -p tries -p zeth-mpt --lib --locked
+        run: cargo test -p guest-heap -p stateless -p stateless-validator-common -p stateless-validator-reth -p tries -p zeth-mpt --lib --locked
       - name: Run execution-spec fixtures
         run: cargo test -p stateless-validator-tests --test host_execution --locked
