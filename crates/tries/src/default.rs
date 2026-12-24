@@ -1,13 +1,11 @@
 use crate::{StatelessTrie, StatelessTrieError, WitnessDbError};
-use alloc::{collections::VecDeque, format, vec::Vec};
+use alloc::{format, vec::Vec};
 use alloy_primitives::{Address, B256, Bytes, U256, keccak256, map::B256IndexMap};
 use alloy_rlp::Decodable;
 use alloy_rpc_types_debug::ExecutionWitness;
 use alloy_trie::{EMPTY_ROOT_HASH, TrieAccount, nodes::TrieNode};
 use itertools::Itertools;
-use reth_trie_common::{
-    BranchNodeMasks, DecodedMultiProofV2, HashedPostState, Nibbles, ProofTrieNodeV2,
-};
+use reth_trie_common::{DecodedMultiProofV2, HashedPostState, Nibbles};
 use reth_trie_sparse::{
     LeafUpdate, RevealableSparseTrie, SparseStateTrie, TrieNodeEpoch,
     errors::{SparseStateTrieErrorKind, SparseStateTrieResult, SparseTrieErrorKind},
@@ -161,8 +159,10 @@ fn verify_execution_witness(
     }
 
     // Build a DecodedMultiProofV2 by walking the witness from the root.
-    let multiproof = build_multiproof_from_witness(pre_state_root, &nodes_by_hash)
-        .map_err(|_| StatelessTrieError::WitnessRevealFailed { pre_state_root })?;
+    let multiproof = DecodedMultiProofV2::from_witness_with(pre_state_root, |hash| {
+        nodes_by_hash.get(hash).map(|node| TrieNode::decode(&mut node.as_ref())).transpose()
+    })
+    .map_err(|_| StatelessTrieError::WitnessRevealFailed { pre_state_root })?;
 
     // Reveal the witness into the sparse trie.
     trie.reveal_decoded_multiproof_v2(multiproof)
@@ -181,94 +181,6 @@ fn verify_execution_witness(
             expected: pre_state_root,
         })
     }
-}
-
-/// Builds a [`DecodedMultiProofV2`] from a flat witness map by walking the trie from the root.
-///
-/// This replicates the old `SparseStateTrie::reveal_witness` logic, but outputs the V2 multiproof
-/// structure needed by the current API.
-fn build_multiproof_from_witness(
-    state_root: B256,
-    nodes_by_hash: &B256IndexMap<alloy_primitives::Bytes>,
-) -> Result<DecodedMultiProofV2, alloy_rlp::Error> {
-    #[allow(clippy::disallowed_types)]
-    use alloy_primitives::map::B256Map;
-
-    let mut account_nodes: Vec<(Nibbles, TrieNode, Option<BranchNodeMasks>)> = Vec::new();
-    #[allow(clippy::disallowed_types)]
-    let mut storage_nodes: B256Map<Vec<(Nibbles, TrieNode, Option<BranchNodeMasks>)>> =
-        B256Map::default();
-
-    // BFS queue: (hash, path, maybe_account_address)
-    // When maybe_account is None, we're traversing the account trie.
-    // When Some(hashed_address), we're traversing that account's storage trie.
-    let mut queue: VecDeque<(B256, Nibbles, Option<B256>)> =
-        VecDeque::from([(state_root, Nibbles::default(), None)]);
-
-    while let Some((hash, path, maybe_account)) = queue.pop_front() {
-        let Some(trie_node_bytes) = nodes_by_hash.get(&hash) else { continue };
-        let trie_node = TrieNode::decode(&mut &trie_node_bytes[..])?;
-
-        // Push children nodes into the queue.
-        match &trie_node {
-            TrieNode::Branch(branch) => {
-                for (idx, maybe_child) in branch.as_ref().children() {
-                    if let Some(child_hash) =
-                        maybe_child.and_then(alloy_trie::nodes::RlpNode::as_hash)
-                    {
-                        let mut child_path = path;
-                        child_path.push_unchecked(idx);
-                        queue.push_back((child_hash, child_path, maybe_account));
-                    }
-                }
-            }
-            TrieNode::Extension(ext) => {
-                if let Some(child_hash) = ext.child.as_hash() {
-                    let mut child_path = path;
-                    child_path.extend(&ext.key);
-                    queue.push_back((child_hash, child_path, maybe_account));
-                }
-            }
-            TrieNode::Leaf(leaf) => {
-                if maybe_account.is_none() {
-                    // Account trie leaf: decode the account and enqueue storage trie if needed.
-                    let mut full_path = path;
-                    full_path.extend(&leaf.key);
-                    let hashed_address = B256::from_slice(&full_path.pack());
-                    let account = TrieAccount::decode(&mut &leaf.value[..])?;
-                    if account.storage_root != EMPTY_ROOT_HASH {
-                        queue.push_back((
-                            account.storage_root,
-                            Nibbles::default(),
-                            Some(hashed_address),
-                        ));
-                    }
-                }
-            }
-            TrieNode::EmptyRoot => {}
-        }
-
-        // Record the node for the appropriate trie.
-        if let Some(account) = maybe_account {
-            storage_nodes.entry(account).or_default().push((path, trie_node, None));
-        } else {
-            account_nodes.push((path, trie_node, None));
-        }
-    }
-
-    // Sort nodes in depth-first order (children before parents) as required by
-    // ProofTrieNodeV2::from_sorted_trie_nodes.
-    account_nodes.sort_by(|(a, _, _), (b, _, _)| b.cmp(a));
-    let account_proofs = ProofTrieNodeV2::from_sorted_trie_nodes(account_nodes);
-
-    #[allow(clippy::disallowed_types)]
-    let mut storage_proofs = B256Map::default();
-    for (account, mut nodes) in storage_nodes {
-        nodes.sort_by(|(a, _, _), (b, _, _)| b.cmp(a));
-        storage_proofs.insert(account, ProofTrieNodeV2::from_sorted_trie_nodes(nodes));
-    }
-
-    Ok(DecodedMultiProofV2 { account_proofs, storage_proofs })
 }
 
 // Copied and modified from ress: https://github.com/paradigmxyz/ress/blob/06bf2c4788e45b8fcbd640e38b6243e6f87c4d0e/crates/engine/src/tree/root.rs
