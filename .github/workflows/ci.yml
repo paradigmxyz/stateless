@@ -127,5 +127,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           cache-on-failure: true
+      - name: Run guest unit tests
+        run: cargo test -p stateless-validator-reth --lib --locked
       - name: Run execution-spec fixtures
         run: cargo test -p stateless-validator-tests --test host_execution --locked
