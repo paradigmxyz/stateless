@@ -512,7 +512,8 @@ pub fn should_skip(path: &Path) -> bool {
         | "CALLBlake2f_MaxRounds.json"
         | "shiftCombinations.json"
 
-        // Skipped by revm as well: <https://github.com/bluealloy/revm/blob/be92e1db21f1c47b34c5a58cfbf019f6b97d7e4b/bins/revme/src/cmd/statetest/runner.rs#L115-L125>
+        // Create collisions that need a check of the account's storage. Skipped by evm2 as well:
+        // <https://github.com/alloy-rs/evm2/blob/v1.0.0/crates/eest/src/blockchaintest/runner.rs#L142-L153>
         | "RevertInCreateInInit_Paris.json"
         | "RevertInCreateInInit.json"
         | "dynamicAccountOverwriteEmpty.json"
