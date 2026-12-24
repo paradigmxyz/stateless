@@ -2126,26 +2126,26 @@ checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
 
 [[package]]
 name = "ere-codec"
-version = "0.20.1"
-source = "git+https://github.com/eth-act/ere?tag=v0.20.1#312fe9b3c22c39d62314359ee9437a4e46f86de7"
+version = "0.20.4"
+source = "git+https://github.com/eth-act/ere?tag=v0.20.4#f37c6f4a2e622c3368e23a2c8bb8b7ffca3e2d76"
 
 [[package]]
 name = "ere-compiler-core"
-version = "0.20.1"
-source = "git+https://github.com/eth-act/ere?tag=v0.20.1#312fe9b3c22c39d62314359ee9437a4e46f86de7"
+version = "0.20.4"
+source = "git+https://github.com/eth-act/ere?tag=v0.20.4#f37c6f4a2e622c3368e23a2c8bb8b7ffca3e2d76"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "ere-platform-core"
-version = "0.20.1"
-source = "git+https://github.com/eth-act/ere?tag=v0.20.1#312fe9b3c22c39d62314359ee9437a4e46f86de7"
+version = "0.20.4"
+source = "git+https://github.com/eth-act/ere?tag=v0.20.4#f37c6f4a2e622c3368e23a2c8bb8b7ffca3e2d76"
 
 [[package]]
 name = "ere-prover-core"
-version = "0.20.1"
-source = "git+https://github.com/eth-act/ere?tag=v0.20.1#312fe9b3c22c39d62314359ee9437a4e46f86de7"
+version = "0.20.4"
+source = "git+https://github.com/eth-act/ere?tag=v0.20.4#f37c6f4a2e622c3368e23a2c8bb8b7ffca3e2d76"
 dependencies = [
  "anyhow",
  "auto_impl",
@@ -2164,8 +2164,8 @@ dependencies = [
 
 [[package]]
 name = "ere-server-api"
-version = "0.20.1"
-source = "git+https://github.com/eth-act/ere?tag=v0.20.1#312fe9b3c22c39d62314359ee9437a4e46f86de7"
+version = "0.20.4"
+source = "git+https://github.com/eth-act/ere?tag=v0.20.4#f37c6f4a2e622c3368e23a2c8bb8b7ffca3e2d76"
 dependencies = [
  "prost",
  "serde",
@@ -2174,8 +2174,8 @@ dependencies = [
 
 [[package]]
 name = "ere-server-client"
-version = "0.20.1"
-source = "git+https://github.com/eth-act/ere?tag=v0.20.1#312fe9b3c22c39d62314359ee9437a4e46f86de7"
+version = "0.20.4"
+source = "git+https://github.com/eth-act/ere?tag=v0.20.4#f37c6f4a2e622c3368e23a2c8bb8b7ffca3e2d76"
 dependencies = [
  "ere-prover-core",
  "ere-server-api",
@@ -2186,16 +2186,16 @@ dependencies = [
 
 [[package]]
 name = "ere-util-tokio"
-version = "0.20.1"
-source = "git+https://github.com/eth-act/ere?tag=v0.20.1#312fe9b3c22c39d62314359ee9437a4e46f86de7"
+version = "0.20.4"
+source = "git+https://github.com/eth-act/ere?tag=v0.20.4#f37c6f4a2e622c3368e23a2c8bb8b7ffca3e2d76"
 dependencies = [
  "tokio",
 ]
 
 [[package]]
 name = "ere-verifier-core"
-version = "0.20.1"
-source = "git+https://github.com/eth-act/ere?tag=v0.20.1#312fe9b3c22c39d62314359ee9437a4e46f86de7"
+version = "0.20.4"
+source = "git+https://github.com/eth-act/ere?tag=v0.20.4#f37c6f4a2e622c3368e23a2c8bb8b7ffca3e2d76"
 dependencies = [
  "auto_impl",
  "ere-codec",
