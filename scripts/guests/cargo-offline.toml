@@ -1,3 +1,11 @@
 # Use a file because the OpenVM build wrapper strips Cargo environment variables.
 [net]
 offline = true
+
+# evm2 1.0.0 uses `core::mem::DropGuard`, which is stable since Rust 1.100. The OpenVM, SP1 and
+# ZisK toolchains are older and still have it behind a feature gate.
+[unstable]
+profile-rustflags = true
+
+[profile.release.package.evm2]
+rustflags = ["-Zcrate-attr=feature(drop_guard)"]

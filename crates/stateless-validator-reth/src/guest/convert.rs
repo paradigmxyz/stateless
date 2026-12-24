@@ -14,7 +14,7 @@ use alloy_rpc_types_engine::{
 };
 use reth_chainspec::{ChainSpec, EthereumHardforks};
 use reth_evm_ethereum::EthEvmConfig;
-use reth_payload_validator::{cancun, prague, shanghai};
+use reth_payload_validator::{amsterdam, cancun, prague, shanghai};
 use reth_primitives_traits::{Block as _, SealedBlock, SignedTransaction};
 use stateless::Genesis;
 use stateless_validator_common::{
@@ -54,15 +54,25 @@ pub(crate) fn into_validation_input(
     witness: ExecutionWitness,
     chain_id: u64,
 ) -> Result<ValidationInput, Error> {
-    let chain_spec = Arc::new(ChainSpec::from(Genesis {
-        config: to_reth_chain_config(fork, chain_id),
-        ..Default::default()
-    }));
+    let chain_spec = Arc::new(to_reth_chain_spec(fork, chain_id));
     let evm_config = EthEvmConfig::new(chain_spec.clone());
     let execution_data = new_payload_request_to_execution_data(new_payload_request);
     let block = ensure_well_formed_payload(chain_spec.clone(), execution_data)?.into_block();
     let witness = to_reth_witness(witness);
     Ok(ValidationInput { chain_spec, evm_config, block, witness })
+}
+
+/// Builds the chain spec with all forks up to the given one active at genesis.
+///
+/// The genesis is converted without its chain ID, because [`ChainSpec::from`] loads the known chain
+/// with that ID. For mainnet, that parses and hashes the full genesis in every guest run.
+fn to_reth_chain_spec(fork: ProtocolFork, chain_id: u64) -> ChainSpec {
+    let mut config = to_reth_chain_config(fork, chain_id);
+    config.chain_id = 0;
+    let mut chain_spec = ChainSpec::from(Genesis { config, ..Default::default() });
+    chain_spec.chain = chain_id.into();
+    chain_spec.genesis.config.chain_id = chain_id;
+    chain_spec
 }
 
 /// Converts a chain configuration into an [`alloy_genesis::ChainConfig`].
@@ -128,9 +138,7 @@ fn active_fork_blob_schedule(fork: ProtocolFork) -> BTreeMap<String, BlobParams>
         ProtocolFork::Osaka => ("osaka", BlobParams::osaka()),
         ProtocolFork::BPO1 => ("bpo1", BlobParams::bpo1()),
         ProtocolFork::BPO2 => ("bpo2", BlobParams::bpo2()),
-        // The amsterdam arm in `blob_schedule_blob_params` of alloy-genesis is
-        // spelled `Amsterdam` while every other fork key is lowercase.
-        ProtocolFork::Amsterdam => ("Amsterdam", BlobParams::bpo2()),
+        ProtocolFork::Amsterdam => ("amsterdam", BlobParams::bpo2()),
         _ => return BTreeMap::new(),
     };
     BTreeMap::from([(key.to_string(), params)])
@@ -345,7 +353,7 @@ fn encode_execution_requests<T: SszEncode>(request_type: u8, requests: &[T]) -> 
 /// unsuited to zkVM targets, so the function is vendored until it can be used
 /// with minimal alloy-consensus features.
 ///
-/// [`validator.rs`]: https://github.com/paradigmxyz/reth/blob/3d270d933daeeb90c5735d81ff7f80c00322d6de/crates/ethereum/payload/src/validator.rs#L66
+/// [`validator.rs`]: https://github.com/paradigmxyz/reth/blob/749867fecaafa39bdc1b176976df0cee2c8f8f37/crates/ethereum/payload/src/validator.rs#L66
 fn ensure_well_formed_payload<ChainSpec, T>(
     chain_spec: ChainSpec,
     payload: ExecutionData,
@@ -382,7 +390,10 @@ where
         chain_spec.is_prague_active_at_timestamp(sealed_block.timestamp),
     )?;
 
-    // TODO(Amsterdam) Add the Amsterdam specific validation.
+    amsterdam::ensure_well_formed_fields(
+        &sealed_block,
+        chain_spec.is_amsterdam_active_at_timestamp(sealed_block.timestamp),
+    )?;
 
     Ok(sealed_block)
 }
@@ -405,6 +416,8 @@ fn to_bytes_vec<const M: usize>(items: impl IntoIterator<Item = SszList<u8, M>>)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reth_chainspec::MAINNET;
+    use reth_primitives_traits::sync::LazyLock;
 
     #[test]
     fn activates_each_selected_fork_at_genesis() {
@@ -434,7 +447,7 @@ mod tests {
                 ProtocolFork::BPO1 => BTreeMap::from([("bpo1".to_string(), BlobParams::bpo1())]),
                 ProtocolFork::BPO2 => BTreeMap::from([("bpo2".to_string(), BlobParams::bpo2())]),
                 ProtocolFork::Amsterdam => {
-                    BTreeMap::from([("Amsterdam".to_string(), BlobParams::bpo2())])
+                    BTreeMap::from([("amsterdam".to_string(), BlobParams::bpo2())])
                 }
             };
             assert_eq!(config.blob_schedule, expected_blob_schedule);
@@ -458,5 +471,21 @@ mod tests {
         assert_eq!(deposit_contract(17000), address!("0x4242424242424242424242424242424242424242"));
         // Hoodi reuses the mainnet address.
         assert_eq!(deposit_contract(560048), alloy_eips::eip6110::MAINNET_DEPOSIT_CONTRACT_ADDRESS);
+    }
+
+    #[test]
+    fn chain_spec_equals_direct_conversion_without_loading_mainnet() {
+        to_reth_chain_spec(ProtocolFork::Osaka, 1);
+        // The direct conversion below loads it, so this check has to come first.
+        assert!(LazyLock::get(&MAINNET).is_none());
+
+        for fork_index in ProtocolFork::Paris.as_u64()..=ProtocolFork::Amsterdam.as_u64() {
+            let fork = ProtocolFork::from_u64(fork_index).unwrap();
+            for chain_id in [1, 1337, 17000, 560048, 11155111, 42] {
+                let config = to_reth_chain_config(fork, chain_id);
+                let direct = ChainSpec::from(Genesis { config, ..Default::default() });
+                assert_eq!(to_reth_chain_spec(fork, chain_id), direct);
+            }
+        }
     }
 }

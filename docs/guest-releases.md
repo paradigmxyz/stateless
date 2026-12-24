@@ -6,7 +6,7 @@ for OpenVM, Pico, SP1, and ZisK under these names:
 
 ```text
 stateless-validator-reth-openvm-v2.1.0-preview.elf
-stateless-validator-reth-pico-v3.1.4.elf
+stateless-validator-reth-pico-v3.1.5.elf
 stateless-validator-reth-sp1-v6.9.0.elf
 stateless-validator-reth-zisk-v1.4.0-alpha.elf
 ```
@@ -16,7 +16,7 @@ Releases also contain `SHA256SUMS` and GitHub artifact attestations.
 
 ## Build
 
-The build scripts use digest-pinned ERE v0.20.1 compiler and server images:
+The build scripts use digest-pinned ERE v0.20.4 compiler and server images:
 
 ```bash
 scripts/guests/build.sh openvm output
