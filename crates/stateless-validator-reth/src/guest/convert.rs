@@ -54,15 +54,25 @@ pub(crate) fn into_validation_input(
     witness: ExecutionWitness,
     chain_id: u64,
 ) -> Result<ValidationInput, Error> {
-    let chain_spec = Arc::new(ChainSpec::from(Genesis {
-        config: to_reth_chain_config(fork, chain_id),
-        ..Default::default()
-    }));
+    let chain_spec = Arc::new(to_reth_chain_spec(fork, chain_id));
     let evm_config = EthEvmConfig::new(chain_spec.clone());
     let execution_data = new_payload_request_to_execution_data(new_payload_request);
     let block = ensure_well_formed_payload(chain_spec.clone(), execution_data)?.into_block();
     let witness = to_reth_witness(witness);
     Ok(ValidationInput { chain_spec, evm_config, block, witness })
+}
+
+/// Builds the chain spec with all forks up to the given one active at genesis.
+///
+/// The chain ID is set after the conversion, because [`ChainSpec::from`] loads the known chain
+/// with the ID of the genesis. For mainnet, that parses and hashes the full genesis in every
+/// guest run.
+fn to_reth_chain_spec(fork: ProtocolFork, chain_id: u64) -> ChainSpec {
+    let mut chain_spec =
+        ChainSpec::from(Genesis { config: to_reth_chain_config(fork, 0), ..Default::default() });
+    chain_spec.chain = chain_id.into();
+    chain_spec.genesis.config.chain_id = chain_id;
+    chain_spec
 }
 
 /// Converts a chain configuration into an [`alloy_genesis::ChainConfig`].
@@ -390,6 +400,8 @@ fn to_bytes_vec<const M: usize>(items: impl IntoIterator<Item = SszList<u8, M>>)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reth_chainspec::MAINNET;
+    use reth_primitives_traits::sync::LazyLock;
 
     #[test]
     fn activates_each_selected_fork_at_genesis() {
@@ -427,6 +439,22 @@ mod tests {
                 config.deposit_contract_address,
                 Some(alloy_eips::eip6110::MAINNET_DEPOSIT_CONTRACT_ADDRESS)
             );
+        }
+    }
+
+    #[test]
+    fn chain_spec_equals_direct_conversion_without_loading_mainnet() {
+        to_reth_chain_spec(ProtocolFork::Osaka, 1);
+        // The direct conversion below loads it, so this check has to come first.
+        assert!(LazyLock::get(&MAINNET).is_none());
+
+        for fork_index in ProtocolFork::Paris.as_u64()..=ProtocolFork::Amsterdam.as_u64() {
+            let fork = ProtocolFork::from_u64(fork_index).unwrap();
+            for chain_id in [1, 1337, 17000, 560048, 11155111, 42] {
+                let config = to_reth_chain_config(fork, chain_id);
+                let direct = ChainSpec::from(Genesis { config, ..Default::default() });
+                assert_eq!(to_reth_chain_spec(fork, chain_id), direct);
+            }
         }
     }
 }
