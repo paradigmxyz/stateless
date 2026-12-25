@@ -5,10 +5,9 @@
 //! precompile with 256 KiB of input in a loop.
 //!
 //! [`GuestHeap`] also takes memory from a range of unused memory by moving a pointer, but it reuses
-//! freed blocks of at least [`MIN_REUSED_SIZE`] bytes. Their sizes are rounded up to a size class,
-//! and each class has a list of its freed blocks. Once the range is used up, adjacent freed blocks
-//! are merged into new ranges, so that their memory can serve all sizes. Ordinary Ethereum blocks
-//! don't get there.
+//! freed blocks of at least [`MIN_REUSED_SIZE`] bytes for new blocks of the same size. Once the
+//! range is used up, adjacent freed blocks are merged into new ranges, so that their memory can
+//! serve all sizes. Ordinary Ethereum blocks don't get there.
 
 #![cfg_attr(not(test), no_std)]
 
@@ -25,17 +24,15 @@ use core::{
 /// gas on OpenVM, with KECCAK256 of unaligned memory, and 250 MB on ZisK, with MODEXP.
 pub const MIN_REUSED_SIZE: usize = 256;
 
-/// Size classes per power of two. They make a block at most an eighth larger than requested.
-const CLASSES_PER_DOUBLING: usize = 8;
-
-/// Upper bound for the number of size classes.
-const CLASSES: usize = usize::BITS as usize * CLASSES_PER_DOUBLING;
-
-/// Alignment of large blocks. The block sizes of all size classes are multiples of it.
-const LARGE_ALIGN: usize = MIN_REUSED_SIZE / CLASSES_PER_DOUBLING;
-
-/// Alignment of small blocks. The zkVMs access aligned memory faster.
+/// Alignment of small blocks and their sizes. The zkVMs access aligned memory faster.
 const SMALL_ALIGN: usize = 8;
+
+/// Alignment of large blocks and their sizes. The guests don't ask for more, so there are no gaps
+/// between these blocks. A gap would be lost, and keep the memory around it from being merged.
+const LARGE_ALIGN: usize = 32;
+
+/// Number of lists for freed blocks.
+const LISTS: usize = 512;
 
 /// Heap of a single-threaded guest.
 #[derive(Debug)]
@@ -50,7 +47,7 @@ impl GuestHeap {
         Self(UnsafeCell::new(State {
             start: ptr::null_mut(),
             end: ptr::null_mut(),
-            freed: [const { List::empty() }; CLASSES],
+            freed: [const { List::empty() }; LISTS],
             ranges: List::empty(),
         }))
     }
@@ -71,8 +68,8 @@ impl GuestHeap {
     }
 }
 
-// SAFETY: A block is cut from the unused range, or is a freed one of the same size class. It has at
-// least the requested size and alignment, and isn't in any list or range until it is freed.
+// SAFETY: A block is cut from the unused range, or is a freed one of the same size. It has at least
+// the requested size and alignment, and isn't in any list or range until it is freed.
 unsafe impl GlobalAlloc for GuestHeap {
     #[inline]
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
@@ -92,11 +89,11 @@ unsafe impl GlobalAlloc for GuestHeap {
         if layout.size() >= MIN_REUSED_SIZE {
             // SAFETY: As in `alloc`.
             let state = unsafe { &mut *self.0.get() };
-            let (class, _) = size_class(layout.size());
+            let size = align_up(layout.size(), LARGE_ALIGN);
             // `ptr` may be limited to this block, but after merging it is part of a larger range.
             let start = state.start.with_addr(ptr.addr());
             // SAFETY: The block is no longer in use, and it was allocated with this size.
-            unsafe { state.freed[class].push(start, layout.size()) };
+            unsafe { state.freed[list_index(size)].push(start, size) };
         }
     }
 }
@@ -112,8 +109,8 @@ struct State {
     start: *mut u8,
     /// End of the unused range. Large blocks are cut from here.
     end: *mut u8,
-    /// Freed blocks of each size class.
-    freed: [List; CLASSES],
+    /// Freed blocks. [`list_index`] returns the list for a size.
+    freed: [List; LISTS],
     /// Other unused ranges.
     ranges: List,
 }
@@ -134,11 +131,11 @@ impl State {
             self.start = end;
             return Some(start);
         }
-        let (class, size) = size_class(layout.size());
-        let freed = &mut self.freed[class];
-        if freed.0.addr() & (layout.align() - 1) == 0
-            && let Some((start, _)) = freed.pop()
-        {
+        let size = align_up(layout.size(), LARGE_ALIGN);
+        let fits = |start: *mut u8, freed_size| {
+            freed_size == size && start.addr() & (layout.align() - 1) == 0
+        };
+        if let Some((start, _)) = self.freed[list_index(size)].pop_if(fits) {
             return Some(start);
         }
         let start = self.end.wrapping_sub(size).map_addr(|addr| align_down(addr, layout.align()));
@@ -196,27 +193,23 @@ impl State {
     /// This doesn't include the current range.
     fn merge(&mut self) {
         let mut blocks = mem::replace(&mut self.ranges, List::empty());
-        for freed in &mut self.freed {
-            while let Some((start, size)) = freed.pop() {
-                // SAFETY: The block comes from another list, and has the size of its class.
-                unsafe { blocks.push(start, size_class(size).1) };
-            }
-        }
+        self.freed.iter_mut().for_each(|list| list.move_to(&mut blocks));
         // Sort by address, one digit after the other from the lowest to the highest. Each round
-        // distributes the blocks to the lists of the size classes, one for each value of the digit,
-        // and collects them again.
-        let mut shift = LARGE_ALIGN.ilog2();
+        // distributes the blocks to the lists, one for each value of the digit, and collects them
+        // again. The lowest bits don't matter, because each block has at least `MIN_REUSED_SIZE`
+        // bytes.
+        let mut shift = MIN_REUSED_SIZE.ilog2();
         let mut sorted = false;
         while !sorted {
             sorted = true;
             while let Some((start, size)) = blocks.pop() {
                 let digits = start.addr() >> shift;
-                sorted &= digits < CLASSES;
+                sorted &= digits < LISTS;
                 // SAFETY: The block comes from another list.
-                unsafe { self.freed[digits % CLASSES].push(start, size) };
+                unsafe { self.freed[digits % LISTS].push(start, size) };
             }
             self.freed.iter_mut().for_each(|list| list.move_to(&mut blocks));
-            shift += CLASSES.ilog2();
+            shift += LISTS.ilog2();
         }
         // The highest address comes first, so only the range that was added last can be adjacent.
         while let Some((start, mut size)) = blocks.pop() {
@@ -254,13 +247,26 @@ impl List {
 
     /// Removes the first entry, and returns the start and size of its memory.
     fn pop(&mut self) -> Option<(*mut u8, usize)> {
+        self.pop_if(|_, _| true)
+    }
+
+    /// Like [`Self::pop`], but only if the start and size of the memory meet the condition.
+    #[inline]
+    fn pop_if(
+        &mut self,
+        condition: impl FnOnce(*mut u8, usize) -> bool,
+    ) -> Option<(*mut u8, usize)> {
         if self.0.is_null() {
             return None;
         }
+        let start = self.0.cast();
         // SAFETY: `push` wrote the entry, and nothing else has used the memory since then.
         let Entry { next, size } = unsafe { self.0.read() };
-        let start = mem::replace(&mut self.0, next);
-        Some((start.cast(), size))
+        if !condition(start, size) {
+            return None;
+        }
+        self.0 = next;
+        Some((start, size))
     }
 
     /// Moves all entries one by one to the front of another list, which reverses their order.
@@ -275,23 +281,15 @@ impl List {
 /// Entry of a [`List`].
 struct Entry {
     next: *mut Self,
-    /// Size in bytes. For a freed block, this is the size of its layout.
     size: usize,
 }
 
-/// Returns the size class for `size` bytes and the size of its blocks.
+/// Returns the index of the list for freed blocks of `size` bytes.
 ///
-/// `size` must be at least [`MIN_REUSED_SIZE`].
-const fn size_class(size: usize) -> (usize, usize) {
-    let mut class = 0;
-    let mut step = LARGE_ALIGN;
-    let mut steps = (size - 1) / step;
-    while steps >= 2 * CLASSES_PER_DOUBLING {
-        class += CLASSES_PER_DOUBLING;
-        step *= 2;
-        steps /= 2;
-    }
-    (class + steps, (steps + 1) * step)
+/// Different sizes can share a list. Without the second term, all multiples of 16 KiB would.
+const fn list_index(size: usize) -> usize {
+    let units = size / LARGE_ALIGN;
+    (units ^ (units / LISTS)) % LISTS
 }
 
 /// Rounds `value` up to a multiple of `align`, which must be a power of two.
@@ -368,21 +366,6 @@ mod tests {
     }
 
     #[test]
-    fn size_classes_fit_their_sizes() {
-        let powers = (12..usize::BITS - 1).map(|log| 1 << log);
-        let sizes = (MIN_REUSED_SIZE..1 << 12)
-            .chain(powers.flat_map(|power| [power - 1, power, power + 1]))
-            .chain([isize::MAX as usize]);
-        for size in sizes {
-            let (class, class_size) = size_class(size);
-            assert!(class < CLASSES);
-            assert!(class_size >= size && class_size - size <= size / CLASSES_PER_DOUBLING);
-            assert!(class_size.is_multiple_of(LARGE_ALIGN));
-            assert_eq!(size_class(class_size), (class, class_size));
-        }
-    }
-
-    #[test]
     fn large_blocks_are_reused() {
         let heap = TestHeap::new(1 << 20);
         let layout = layout(256 << 10);
@@ -394,7 +377,7 @@ mod tests {
         assert_eq!(heap.unused(), unused - layout.size());
     }
 
-    /// `alloc` and `dealloc` must agree on which blocks are large, and on the class of each size.
+    /// `alloc` and `dealloc` must agree on which blocks are large.
     #[test]
     fn reused_blocks_have_room_for_the_new_size() {
         let sizes = || (MIN_REUSED_SIZE - 16..MIN_REUSED_SIZE + 48).map(layout);
@@ -407,6 +390,32 @@ mod tests {
             blocks[0].check(1, old.size());
             blocks[2].check(1, old.size());
         }
+    }
+
+    /// Different sizes can share a list.
+    #[test]
+    fn blocks_are_only_reused_for_the_same_size() {
+        let [small, large] = [MIN_REUSED_SIZE, MIN_REUSED_SIZE * LISTS].map(layout);
+        assert_eq!(list_index(small.size()), list_index(large.size()));
+        for [old, new] in [[small, large], [large, small]] {
+            let heap = TestHeap::new(1 << 20);
+            let freed = unsafe { heap.heap.alloc(old) };
+            unsafe { heap.heap.dealloc(freed, old) };
+            assert_ne!(unsafe { heap.heap.alloc(new) }, freed);
+            assert_eq!(unsafe { heap.heap.alloc(old) }, freed);
+        }
+    }
+
+    /// The guests use these alignments for large blocks.
+    #[test]
+    fn aligned_blocks_leave_no_gaps() {
+        let heap = TestHeap::new(4 << 10);
+        let unused = heap.unused();
+        for align in [32, 16, 8, 32] {
+            let layout = Layout::from_size_align(MIN_REUSED_SIZE + 1, align).unwrap();
+            heap.block(unsafe { heap.heap.alloc(layout) }, layout);
+        }
+        assert_eq!(heap.unused(), unused - 4 * align_up(MIN_REUSED_SIZE + 1, LARGE_ALIGN));
     }
 
     /// Nested calls grow the memory of each frame, and evm2 shrinks it before the next transaction.
@@ -432,7 +441,7 @@ mod tests {
     fn freed_blocks_are_merged() {
         const SIZE: usize = 1 << 20;
         let heap = TestHeap::new(SIZE);
-        for size in (1..=20).map(|round| layout(round * 1000)) {
+        for size in (0..20).map(|round| layout(MIN_REUSED_SIZE + round * 1000)) {
             let mut blocks = (0..SIZE * 3 / 4 / size.size())
                 .map(|_| {
                     unsafe { heap.heap.alloc(layout(8)) };
@@ -537,6 +546,12 @@ mod tests {
                     }
                     Operation::Merge => {
                         heap.state().merge();
+                        let mut range = heap.state().ranges.0;
+                        while let Some(Entry { next, size }) = unsafe { range.as_ref() } {
+                            // The ranges are in order, and none is adjacent to the next one.
+                            assert!(next.is_null() || range.addr() + size < next.addr());
+                            range = *next;
+                        }
                         continue;
                     }
                     Operation::Realloc(..) | Operation::Dealloc(_) => continue,

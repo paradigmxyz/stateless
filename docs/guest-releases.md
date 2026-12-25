@@ -57,8 +57,8 @@ The smoke test runs two blocks that need this:
   660 MB in total.
 
 No allocator helps if a block needs too much memory at the same time, for
-example if it calls thousands of contracts with 24 KiB of code each. 6,500 of
-them (17 million gas) are too many for OpenVM, and 10,000 (27 million gas) are
+example if it calls thousands of contracts with 24 KiB of code each. 7,000 of
+them (19 million gas) are too many for OpenVM, and 10,000 (27 million gas) are
 too many for ZisK.
 
 ## Verify
