@@ -1,0 +1,14 @@
+[package]
+name = "guest-heap"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Global allocator for zkVM guests that reuses large blocks"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

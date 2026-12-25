@@ -1,4 +1,4 @@
-//! Executes a built guest artifact against the release smoke fixture.
+//! Executes a built guest artifact against a release smoke fixture.
 
 use std::{env, fs, path::PathBuf, time::Duration};
 

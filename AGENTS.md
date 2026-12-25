@@ -17,6 +17,7 @@ Make each change in the crate that owns the behavior.
 - `crates/stateless-validator-common` and `crates/stateless-validator-reth`: shared
   guest logic. The common crate owns the execution-specs guest input and output
   types; the Reth crate owns the guest entrypoint, conversions, and crypto.
+- `crates/guest-heap`: the global allocator of the OpenVM and ZisK guests.
 - `bin/stateless-validator-reth/{openvm,pico,sp1,zisk}`: thin zkVM shims that call
   `stateless_validator_reth::guest::entrypoint`. Do not add logic or duplicate
   shared code per zkVM.
@@ -53,7 +54,7 @@ CI runs these commands:
 - `./scripts/run_ef_tests.sh default|zeth` (uses `cargo nextest`; CI allows the
   `zeth` run to fail)
 - `./scripts/check_no_std.sh` (nightly with `rust-src`)
-- `cargo test -p stateless -p stateless-validator-common -p stateless-validator-reth -p tries -p zeth-mpt --lib --locked`
+- `cargo test -p guest-heap -p stateless -p stateless-validator-common -p stateless-validator-reth -p tries -p zeth-mpt --lib --locked`
 - `cargo test -p stateless-validator-tests --test host_execution --locked`
 
 Run the checks that cover the changed crates. The EF and fixture suites download

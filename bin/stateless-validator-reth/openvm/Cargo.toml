@@ -15,6 +15,7 @@ alloy-primitives = { version = "1.6.1", default-features = false, features = [
 # ere
 ere-platform-openvm = { git = "https://github.com/eth-act/ere", tag = "v0.20.4", features = [
     "std",
+    "heap-embedded-alloc",
     "zkvm-accelerator",
 ] }
 
@@ -26,3 +27,10 @@ stateless-validator-reth = { path = "../../../crates/stateless-validator-reth", 
 [profile.release]
 codegen-units = 1
 lto = "fat"
+
+# OpenVM always defines the global allocator itself. With `heap-embedded-alloc`, that is
+# `embedded_alloc::LlffHeap`, which searches a list of free blocks for each allocation and makes
+# normal blocks several times as expensive. The crate is therefore replaced with one that provides
+# `crates/guest-heap` under the same name.
+[patch.crates-io]
+embedded-alloc = { path = "embedded-alloc" }

@@ -1,3 +1,3 @@
 *
 !.gitignore
-!guest-smoke.json
+!guest-smoke*.json

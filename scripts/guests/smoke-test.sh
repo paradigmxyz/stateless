@@ -17,7 +17,7 @@ OUTPUT_DIR="${2:-$REPO_ROOT/output}"
 OUTPUT_DIR="$(cd "$OUTPUT_DIR" && pwd)"
 ELF="$OUTPUT_DIR/$ARTIFACT_NAME.elf"
 VK="$OUTPUT_DIR/$ARTIFACT_NAME.vk"
-FIXTURE="$REPO_ROOT/testing/stateless-validator/fixtures/guest-smoke.json"
+FIXTURE_DIR="$REPO_ROOT/testing/stateless-validator/fixtures"
 PORT=4174
 CONTAINER_NAME="reth-guest-smoke-$ZKVM"
 ENDPOINT="http://127.0.0.1:$PORT/"
@@ -68,7 +68,10 @@ until curl --fail --silent --show-error --connect-timeout 2 --max-time 3 \
     sleep 2
 done
 
-if ! "$REPO_ROOT/target/debug/guest-smoke" "$ZKVM" "$ENDPOINT" "$VK" "$FIXTURE"; then
-    docker logs "$CONTAINER_NAME" >&2
-    exit 1
-fi
+for fixture in guest-smoke guest-smoke-memory guest-smoke-fragmentation; do
+    if ! "$REPO_ROOT/target/debug/guest-smoke" \
+        "$ZKVM" "$ENDPOINT" "$VK" "$FIXTURE_DIR/$fixture.json"; then
+        docker logs "$CONTAINER_NAME" >&2
+        exit 1
+    fi
+done

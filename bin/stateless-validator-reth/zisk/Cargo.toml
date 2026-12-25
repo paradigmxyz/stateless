@@ -18,9 +18,11 @@ alloy-primitives = { version = "1.6.1", default-features = false, features = [
 #       of dependencies.
 ere-platform-zisk = { git = "https://github.com/eth-act/ere", tag = "v0.20.4", default-features = false, features = [
     "inputcpy",
+    "zisk-custom-alloc",
 ] }
 
 # local
+guest-heap = { path = "../../../crates/guest-heap" }
 stateless-validator-reth = { path = "../../../crates/stateless-validator-reth", default-features = false, features = [
     "zkvm-interface",
 ] }
